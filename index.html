@@ -496,20 +496,20 @@ scene.add(walls);
 /* ---------- window wall (right) ---------- */
 {
   const sky = new THREE.Mesh(
-    new THREE.PlaneGeometry(ROOM.hz * 2 + 6, 14),
-    new THREE.MeshBasicMaterial({ map: skyTexture(), color: 0xd7e2ee })
+    new THREE.PlaneGeometry(ROOM.hz * 2 + 6, 9),
+    new THREE.MeshBasicMaterial({ map: skyTexture(), color: 0xc6d4e2 })
   );
-  sky.position.set(ROOM.hx + 2.4, 4.2, 0);
+  sky.position.set(ROOM.hx + 2.4, 3.4, 0);
   sky.rotation.y = -Math.PI / 2;
   scene.add(sky);
 
-  const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.9 }));
-  sun.scale.set(7, 7, 1);
+  const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.45 }));
+  sun.scale.set(5.5, 5.5, 1);
   sun.position.set(ROOM.hx + 2.0, 4.4, 1.0);
   scene.add(sun);
 
   const glass = new THREE.MeshStandardMaterial({
-    color: 0xdff0ff, transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0.3, side: THREE.DoubleSide
+    color: 0xf2f8ff, transparent: true, opacity: 0.07, roughness: 0.1, metalness: 0, side: THREE.DoubleSide
   });
 
   const paneW = (ROOM.hz * 2) / 4;
