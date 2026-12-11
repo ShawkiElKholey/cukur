@@ -1605,7 +1605,7 @@ function layoutOffice() {
   for (const x of [-8.2, -4.6, -1.0, 2.6, 6.2, 9.0]) { office.add(buildPlant(x, -7.2, 1.05)); addCollider(x, -7.2, 0.7, 0.7); }
   office.add(buildPlant(-8.7, 6.9, 1.1));
   office.add(buildPlant(8.8, 6.9, 1.1));
-  office.add(buildPlant(0.9, 6.9, 0.95));
+  office.add(buildPlant(8.7, 11.5, 1.0));
   office.add(buildPlant(-8.7, 2.6, 0.95));
 
   /* a shelf and a pinboard in every room */
@@ -1656,7 +1656,9 @@ function layoutOffice() {
 /* ============================================================
    camera orbit (custom, with idle return)
    ============================================================ */
-const cam = { yaw: 1.15, pitch: 0.38, dist: 5.0, tYaw: 1.15, tPitch: 0.38, tDist: 5.0 };
+const START_PORTRAIT = window.innerWidth / window.innerHeight < 0.9;
+const HOME = { yaw: -0.30, pitch: 0.30, dist: START_PORTRAIT ? 4.6 : 3.8 };
+const cam = { yaw: HOME.yaw, pitch: HOME.pitch, dist: HOME.dist, tYaw: HOME.yaw, tPitch: HOME.pitch, tDist: HOME.dist };
 let lastInteract = performance.now();
 
 function cameraDistance() {
@@ -2114,7 +2116,7 @@ const npcById = {};
 const puffs = [];
 
 const player = {
-  x: 0, z: 5.0, dir: 0, speed: 3.6, mesh: null,
+  x: 0, z: 2.2, dir: 0, speed: 3.6, mesh: null,
   target: null, pendingTalk: null, item: null, smokeT: 0, phase: 0
 };
 const keys = Object.create(null);
@@ -2514,4 +2516,4 @@ maybeRotatePrompt();
 tick();
 </script>
 </body>
-</html>
+                       </html>
