@@ -322,11 +322,11 @@ function woodTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 512;
   const g = c.getContext('2d');
-  g.fillStyle = '#b99a70'; g.fillRect(0, 0, 512, 512);
+  g.fillStyle = '#c8a97d'; g.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 512; i += 64) {
-    g.fillStyle = i % 128 === 0 ? '#b08f66' : '#c0a077';
+    g.fillStyle = i % 128 === 0 ? '#c2a172' : '#cfb083';
     g.fillRect(0, i, 512, 63);
-    g.strokeStyle = 'rgba(90,66,44,0.55)';
+    g.strokeStyle = 'rgba(120,92,60,0.5)';
     g.lineWidth = 2;
     g.beginPath(); g.moveTo(0, i + 0.5); g.lineTo(512, i + 0.5); g.stroke();
     for (let k = 0; k < 6; k++) {
@@ -463,9 +463,9 @@ corridor.position.y = 0.008;
 corridor.receiveShadow = true;
 scene.add(corridor);
 
-const wallMat = new THREE.MeshStandardMaterial({ color: 0xe4dfd6, roughness: 0.95, metalness: 0 });
-const wallMat2 = new THREE.MeshStandardMaterial({ color: 0xdcd6cb, roughness: 0.95, metalness: 0 });
-const trimMat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.7, metalness: 0.05 });
+const wallMat = new THREE.MeshStandardMaterial({ color: 0xf3ece0, roughness: 0.95, metalness: 0 });
+const wallMat2 = new THREE.MeshStandardMaterial({ color: 0xece4d5, roughness: 0.95, metalness: 0 });
+const trimMat = new THREE.MeshStandardMaterial({ color: 0xfbf7f0, roughness: 0.7, metalness: 0.05 });
 const steel = new THREE.MeshStandardMaterial({ color: 0x8b9198, roughness: 0.45, metalness: 0.65 });
 
 /* ---------- window wall at the back ---------- */
@@ -503,22 +503,45 @@ const steel = new THREE.MeshStandardMaterial({ color: 0x8b9198, roughness: 0.45,
   scene.add(topBar);
 }
 
-/* ---------- exposed services over the corridor ---------- */
-{
-  const ductMat = new THREE.MeshStandardMaterial({ color: 0x3b4046, roughness: 0.5, metalness: 0.55 });
-  const blackSteel = new THREE.MeshStandardMaterial({ color: 0x22262a, roughness: 0.5, metalness: 0.5 });
-  const ductLen = ROOM.hz * 2 + 0.4;
-  for (const x of [-1.05, 1.05]) {
-    const duct = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, ductLen, 14), ductMat);
-    duct.rotation.x = Math.PI / 2;
-    duct.position.set(x, 3.46, 0);
-    scene.add(duct);
+/* ---------- exposed ceiling: galvanised ducts, dark beams ---------- */
+const ductMat = new THREE.MeshStandardMaterial({ color: 0xa7adb4, roughness: 0.42, metalness: 0.72 });
+const ductRingMat = new THREE.MeshStandardMaterial({ color: 0x8d949b, roughness: 0.45, metalness: 0.7 });
+const beamMat = new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: 0.55, metalness: 0.45 });
+
+function tube(ax, ay, az, bx, by, bz, r, mat, seg) {
+  const dx = bx - ax, dy = by - ay, dz = bz - az;
+  const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, seg || 18), mat);
+  m.position.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, dy, dz).normalize());
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+}
+
+function buildDuctsAndBeams() {
+  const g = new THREE.Group();
+  const ductR = 0.17;
+
+  /* long ducts running across the whole floor, in through every room */
+  for (const z of [-6.2, -1.6, 3.2]) {
+    const y = 4.3;
+    g.add(tube(-9.15, y, z, 9.15, y, z, ductR, ductMat, 20));
+    for (let x = -7.2; x <= 7.2; x += 3.6) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(ductR + 0.015, 0.035, 8, 20), ductRingMat);
+      ring.rotation.y = Math.PI / 2;
+      ring.position.set(x, y, z);
+      g.add(ring);
+    }
   }
-  for (const x of [-1.28, 1.28]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, ductLen), blackSteel);
-    rail.position.set(x, 3.5, 0);
-    scene.add(rail);
+  /* dark steel beams */
+  for (const z of [-4.8, 0.4]) {
+    g.add(box(18.8, 0.18, 0.13, beamMat, 0, 4.46, z, true));
   }
+  for (const x of [-9.3, 9.3]) {
+    g.add(box(0.13, 0.18, 15.6, beamMat, x, 4.46, 0, true));
+  }
+  return g;
 }
 
 /* ============================================================
@@ -763,6 +786,28 @@ function buildWorkstation(emp, x, z, scale, rot) {
   mug.castShadow = true;
   g.add(mug);
 
+  const mug2 = new THREE.Mesh(G.mug, M.paper);
+  mug2.position.set(-0.66, 0.835, 0.78);
+  mug2.castShadow = true;
+  g.add(mug2);
+
+  for (let p = 0; p < 3; p++) {
+    const sheet = box(0.32, 0.006, 0.44, M.paper, -0.42 + p * 0.012, 0.766 + p * 0.007, 1.18 - p * 0.01, true);
+    sheet.rotation.y = 0.12 - p * 0.09;
+    g.add(sheet);
+  }
+
+  const lampPost = cyl(0.016, 0.016, 0.44, 8, M.dark, 0.74, 0.99, 1.34);
+  g.add(lampPost);
+  const lampBase = cyl(0.1, 0.1, 0.025, 14, M.dark, 0.74, 0.765, 1.34);
+  g.add(lampBase);
+  const lampArm = box(0.3, 0.026, 0.026, M.dark, 0.6, 1.2, 1.34, true);
+  g.add(lampArm);
+  const lampHead = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.12, 14, 1, true), M.dark);
+  lampHead.position.set(0.47, 1.14, 1.34);
+  lampHead.rotation.z = 0.35;
+  g.add(lampHead);
+
   const plateMat = new THREE.MeshBasicMaterial({ map: nameplateTexture(emp) });
   plateMat.userData.own = true;
   const plate = new THREE.Mesh(G.plate, plateMat);
@@ -857,7 +902,7 @@ function buildPendant(x, z, y, withLight) {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
 
-  g.add(cyl(0.012, 0.012, 4.0 - y, 6, M.metal, 0, y + (4.0 - y) / 2, 0));
+  g.add(cyl(0.014, 0.014, 4.46 - y, 6, M.metal, 0, y + (4.46 - y) / 2, 0));
 
   const shade = new THREE.Mesh(new THREE.SphereGeometry(0.3, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), M.dark);
   shade.position.set(0, y, 0);
@@ -1005,6 +1050,10 @@ function buildWhiteboard(x, z, rotY) {
   g.rotation.y = rotY;
   g.add(box(2.5, 1.35, 0.05, M.metal, 0, 1.75, -0.02));
   g.add(box(2.4, 1.25, 0.05, M.paper, 0, 1.75, 0.02));
+  for (const sx of [-1.12, 1.12]) {
+    g.add(cyl(0.03, 0.03, 1.1, 8, M.metal, sx, 0.55, -0.03));
+    g.add(box(0.5, 0.05, 0.34, M.metal, sx, 0.03, -0.03));
+  }
   return g;
 }
 
@@ -1056,16 +1105,6 @@ function roomWalls(room) {
   const left = room.side === 'L';
   const outerX = left ? x1 : x2;
   const innerX = left ? x2 : x1;
-
-  /* floor patch */
-  const patch = new THREE.Mesh(
-    new THREE.PlaneGeometry(w - 0.1, d - 0.1),
-    new THREE.MeshStandardMaterial({ color: 0xd9c3a2, roughness: 0.85 })
-  );
-  patch.rotation.x = -Math.PI / 2;
-  patch.position.set(cx, 0.012, cz);
-  patch.receiveShadow = true;
-  g.add(patch);
 
   /* solid side walls (front/back of the room) */
   const wallThick = 0.12;
@@ -1178,21 +1217,24 @@ function muralTexture(room) {
   });
 }
 
-function loungeSet(cx, cz, rot, accent) {
+function loungeSet(cx, cz, rot, accent, accent2) {
   const g = new THREE.Group();
   g.position.set(cx, 0, cz);
   g.rotation.y = rot || 0;
 
-  const rug = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.6), M.fabric);
+  const rug = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 2.8), new THREE.MeshStandardMaterial({ color: 0xe4d8c1, roughness: 0.98 }));
   rug.rotation.x = -Math.PI / 2;
-  rug.position.y = 0.014;
+  rug.position.y = 0.022;
   rug.receiveShadow = true;
   g.add(rug);
 
-  const chairMat = new THREE.MeshStandardMaterial({ color: accent, roughness: 0.85 });
-  chairMat.userData.own = true;
+  const chairMatA = new THREE.MeshStandardMaterial({ color: accent, roughness: 0.85 });
+  chairMatA.userData.own = true;
+  const chairMat2 = new THREE.MeshStandardMaterial({ color: accent2 || 0xE2701E, roughness: 0.85 });
+  chairMat2.userData.own = true;
 
   for (const sx of [-0.85, 0.85]) {
+    const chairMat = sx < 0 ? chairMatA : chairMat2;
     const c = new THREE.Group();
     c.position.set(sx, 0, 0.25);
     c.rotation.y = sx < 0 ? 0.5 : -0.5;
@@ -1220,9 +1262,9 @@ function meetingLounge(cx, cz) {
   const g = new THREE.Group();
   g.position.set(cx, 0, cz);
 
-  const rug = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 3.6), M.fabric);
+  const rug = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 3.6), new THREE.MeshStandardMaterial({ color: 0xe8dcc6, roughness: 0.98 }));
   rug.rotation.x = -Math.PI / 2;
-  rug.position.y = 0.014;
+  rug.position.y = 0.022;
   rug.receiveShadow = true;
   g.add(rug);
 
@@ -1319,11 +1361,11 @@ function layoutOffice() {
   });
 
   /* lounges per room */
-  office.add(loungeSet(-6.4, 6.2, 0, 0xE8B10E));         // management: yellow chairs
-  office.add(loungeSet(-5.6, 1.0, Math.PI, 0x2C6FA8));    // creative
-  office.add(loungeSet(-5.6, -3.2, 0, 0xE2701E));         // accounts
-  office.add(loungeSet(7.2, 6.2, Math.PI, 0x1F7A6B));     // content
-  office.add(loungeSet(7.4, 1.2, Math.PI, 0xB33227));     // tech
+  office.add(loungeSet(-6.4, 6.2, 0, 0xE8B10E, 0xE2701E));       // management
+  office.add(loungeSet(-5.6, 1.0, Math.PI, 0x2C6FA8, 0xE8B10E));  // creative
+  office.add(loungeSet(-5.6, -3.2, 0, 0xE2701E, 0x1F7A6B));       // accounts
+  office.add(loungeSet(7.2, 6.2, Math.PI, 0x1F7A6B, 0xE8B10E));   // content
+  office.add(loungeSet(7.4, 1.2, Math.PI, 0xB33227, 0x2C6FA8));   // tech
   office.add(meetingLounge(5.4, -5.2));                   // lounge room
 
   /* pendants on long cables */
@@ -1336,6 +1378,8 @@ function layoutOffice() {
   office.add(buildPendant(0, 3.0, 2.75, true));
   office.add(buildPendant(0, -3.0, 2.75, false));
 
+  office.add(buildDuctsAndBeams());
+
   /* plants along the window wall + room corners */
   for (const x of [-8.2, -4.6, -1.0, 2.6, 6.2, 9.0]) office.add(buildPlant(x, -7.2, 1.05));
   office.add(buildPlant(-8.7, 6.9, 1.1));
@@ -1343,11 +1387,16 @@ function layoutOffice() {
   office.add(buildPlant(0.9, 6.9, 0.95));
   office.add(buildPlant(-8.7, 2.6, 0.95));
 
-  /* bookshelves, whiteboards, screen */
+  /* a shelf and a pinboard in every room */
+  for (const r of ROOMS) {
+    if (r.id === 'meet') continue;
+    const [x1, z1, x2, z2] = r.rect;
+    const w = x2 - x1;
+    office.add(buildShelf(x1 + w * 0.30, z1 + 0.36, 0, 1.9));
+    office.add(buildWhiteboard(x2 - w * 0.26, z1 + 0.16, 0));
+  }
   office.add(buildShelf(-8.9, -1.0, Math.PI / 2, 2.4));
   office.add(buildShelf(8.9, 0.6, -Math.PI / 2, 2.4));
-  office.add(buildWhiteboard(-8.86, 4.4, Math.PI / 2));
-  office.add(buildWhiteboard(8.86, 4.6, -Math.PI / 2));
   office.add(buildDisplay(5.4, 2.55, -2.66, 2.6, 1.5));
   office.add(buildCoffeeStation(0.0, 6.4));
 
