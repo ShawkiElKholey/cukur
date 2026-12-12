@@ -2247,6 +2247,7 @@ window.__cukur = {
     return true;
   },
   pos() { return { x: +player.x.toFixed(2), z: +player.z.toFixed(2), dir: +player.dir.toFixed(2) }; },
+  blocked(x, z) { return blockedAt(x, z); },
   setPos(x, z) { player.x = x; player.z = z; player.target = null; if (player.mesh) player.mesh.position.set(x, 0, z); },
   walkTo(x, z) { walkTo(x, z); },
   talk(id) { openCard(id); },
@@ -2358,18 +2359,118 @@ const sideOf = (x) => (x < 0 ? 'L' : 'R');
 const corridorX = (side) => (side === 'L' ? -0.8 : 0.8);
 const doorX = (side) => (side === 'L' ? -1.62 : 1.62);
 
+/* ---- obstacle aware walking: a coarse route plus a grid detour around desks ---- */
+const PATH_G = 0.24;
+let _freeGrid = null;
+function freeGrid() {
+  if (_freeGrid) return _freeGrid;
+  const minX = -ROOM.hx, minZ = FLOOR.z1;
+  const w = Math.ceil((2 * ROOM.hx) / PATH_G) + 1;
+  const h = Math.ceil((FLOOR.z2 - FLOOR.z1) / PATH_G) + 1;
+  const free = new Uint8Array(w * h);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    free[j * w + i] = blockedAt(minX + i * PATH_G, minZ + j * PATH_G, PLAYER_R + 0.08) ? 0 : 1;
+  }
+  _freeGrid = { minX, minZ, w, h, free };
+  return _freeGrid;
+}
+function lineClear(ax, az, bx, bz) {
+  const d = Math.hypot(bx - ax, bz - az);
+  const n = Math.max(2, Math.ceil(d / 0.14));
+  for (let i = 1; i < n; i++) {
+    const t = i / n;
+    if (blockedAt(ax + (bx - ax) * t, az + (bz - az) * t, PLAYER_R + 0.08)) return false;
+  }
+  return true;
+}
+function gridPath(fx, fz, tx, tz) {
+  const { minX, minZ, w, h, free } = freeGrid();
+  const ci = (x) => Math.min(w - 1, Math.max(0, Math.round((x - minX) / PATH_G)));
+  const cj = (z) => Math.min(h - 1, Math.max(0, Math.round((z - minZ) / PATH_G)));
+  const toX = (i) => minX + i * PATH_G, toZ = (j) => minZ + j * PATH_G;
+  let si = ci(fx), sj = cj(fz), ti = ci(tx), tj = cj(tz);
+  const nearestFree = (i, j) => {
+    if (free[j * w + i]) return [i, j];
+    for (let r = 1; r <= 8; r++) {
+      for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+        if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+        const ni = i + di, nj = j + dj;
+        if (ni < 0 || nj < 0 || ni >= w || nj >= h) continue;
+        if (free[nj * w + ni]) return [ni, nj];
+      }
+    }
+    return null;
+  };
+  const s = nearestFree(si, sj), t = nearestFree(ti, tj);
+  if (!s || !t) return [{ x: tx, z: tz }];
+  const start = s[1] * w + s[0], goal = t[1] * w + t[0];
+  const prev = new Int32Array(w * h).fill(-1);
+  const q = new Int32Array(w * h);
+  let qh = 0, qt = 0;
+  q[qt++] = start; prev[start] = start;
+  while (qh < qt) {
+    const cur = q[qh++];
+    if (cur === goal) break;
+    const cj0 = Math.floor(cur / w), ci0 = cur - cj0 * w;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue;
+      const ni = ci0 + di, nj = cj0 + dj;
+      if (ni < 0 || nj < 0 || ni >= w || nj >= h) continue;
+      const ni2 = nj * w + ni;
+      if (!free[ni2] || prev[ni2] !== -1) continue;
+      prev[ni2] = cur;
+      q[qt++] = ni2;
+    }
+  }
+  if (prev[goal] === -1) return [{ x: tx, z: tz }];
+  const cells = [];
+  for (let c = goal; c !== start; c = prev[c]) cells.push(c);
+  cells.push(start);
+  cells.reverse();
+  const out = [];
+  for (let k = 1; k < cells.length; k++) {
+    const c = cells[k], j0 = Math.floor(c / w), i0 = c - j0 * w;
+    out.push({ x: +toX(i0).toFixed(2), z: +toZ(j0).toFixed(2) });
+  }
+  out.push({ x: tx, z: tz });
+  return out;
+}
+function refineRoute(sx, sz, pts) {
+  const raw = [];
+  let ax = sx, az = sz;
+  for (const p of pts) {
+    if (lineClear(ax, az, p.x, p.z)) raw.push(p);
+    else { const sub = gridPath(ax, az, p.x, p.z); for (const q of sub) raw.push(q); }
+    ax = raw[raw.length - 1].x; az = raw[raw.length - 1].z;
+  }
+  /* drop waypoints the walker can see past */
+  const out = [];
+  let i = 0, px = sx, pz = sz;
+  while (i < raw.length) {
+    let j = raw.length - 1;
+    while (j > i && !lineClear(px, pz, raw[j].x, raw[j].z)) j--;
+    out.push(raw[j]);
+    px = raw[j].x; pz = raw[j].z;
+    i = j + 1;
+  }
+  return out;
+}
+
 function pathTo(fx, fz, tx, tz) {
   const r1 = roomAt(fx, fz), r2 = roomAt(tx, tz);
-  if (r1 && r2 && r1.id === r2.id) return [{ x: tx, z: tz }];
-  const pts = [];
-  const cz1 = r1 ? (r1.rect[1] + r1.rect[3]) / 2 : fz;
-  const cz2 = r2 ? (r2.rect[1] + r2.rect[3]) / 2 : tz;
-  if (r1) pts.push({ x: doorX(sideOf(fx)), z: cz1 });
-  pts.push({ x: corridorX(sideOf(fx)), z: cz1 });
-  pts.push({ x: corridorX(sideOf(tx)), z: cz2 });
-  if (r2) pts.push({ x: doorX(sideOf(tx)), z: cz2 });
-  pts.push({ x: tx, z: tz });
-  return pts;
+  let pts;
+  if (r1 && r2 && r1.id === r2.id) pts = [{ x: tx, z: tz }];
+  else {
+    pts = [];
+    const cz1 = r1 ? (r1.rect[1] + r1.rect[3]) / 2 : fz;
+    const cz2 = r2 ? (r2.rect[1] + r2.rect[3]) / 2 : tz;
+    if (r1) pts.push({ x: doorX(sideOf(fx)), z: cz1 });
+    pts.push({ x: corridorX(sideOf(fx)), z: cz1 });
+    pts.push({ x: corridorX(sideOf(tx)), z: cz2 });
+    if (r2) pts.push({ x: doorX(sideOf(tx)), z: cz2 });
+    pts.push({ x: tx, z: tz });
+  }
+  return refineRoute(fx, fz, pts);
 }
 
 /* ---------- npc life ---------- */
@@ -2606,12 +2707,19 @@ function updatePlayer(dt, t) {
   const moving = !!(vx || vz);
   if (moving) {
     const step = player.speed * dt;
+    let slid = false;
     const nx = player.x + vx * step;
-    if (!blockedAt(nx, player.z)) player.x = nx; else player.path = [];
+    if (!blockedAt(nx, player.z)) { player.x = nx; slid = true; }
     const nz = player.z + vz * step;
-    if (!blockedAt(player.x, nz)) player.z = nz; else player.path = [];
+    if (!blockedAt(player.x, nz)) { player.z = nz; slid = true; }
+    /* slide along walls instead of stopping dead; give up only if really stuck */
+    if (slid) player.stuck = 0;
+    else {
+      player.stuck = (player.stuck || 0) + 1;
+      if (player.stuck > 45) { player.path = []; player.stuck = 0; }
+    }
     player.dir = Math.atan2(vx, vz);
-  }
+  } else player.stuck = 0;
   player.moving = moving;
   if (player.mesh && !player.sitting) {
     player.mesh.position.set(player.x, moving ? Math.abs(Math.sin(t * 9)) * 0.04 : 0, player.z);
@@ -2855,4 +2963,4 @@ maybeRotatePrompt();
 tick();
 </script>
 </body>
-                                                                          </html>
+      </html>
