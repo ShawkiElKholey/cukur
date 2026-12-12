@@ -171,6 +171,9 @@
     padding:30px;text-align:center;background:#0D0D0D;}
   #fallback.show{display:flex;}
   #fallback p{color:#9A9A9A;font-size:13px;line-height:1.7;max-width:320px;margin:0;}
+.audio-row{display:flex;gap:6px;margin:4px 0 10px}
+.audio-row .chip{flex:1;padding:7px 4px;border-radius:9px;border:1px solid #2a2a2a;background:#141414;color:#9a9a9a;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit}
+.audio-row .chip.on{background:#E01B2D;border-color:#E01B2D;color:#fff}
 </style>
 </head>
 <body>
@@ -189,7 +192,7 @@
   </div>
 </header>
 
-<div id="hint">امشي بـ WASD أو الأسهم · اضغط على أي شخص تكلمه · اسحب للدوران</div>
+<div id="hint">امشي بـ WASD أو الأسهم · دوس على أي شخص تكلمه · دوس على الكرسي تقعد عليه · دوس على الباب يفتح/يقفل · اسحب للدوران</div>
 <button id="act" type="button"><span id="actTxt"></span><b>E</b></button>
 <div id="log"></div>
 
@@ -224,6 +227,12 @@
   <p class="task-line" id="cTask">—</p>
   <span class="k">Progress</span>
   <div class="prog-wrap"><div class="bar"><i id="cBar"></i></div><span class="pct" id="cPct">0%</span></div>
+  <span class="k">بيسمع</span>
+  <div id="audioBox" class="audio-row">
+    <button class="chip" data-audio="none" type="button">بدون</button>
+    <button class="chip" data-audio="music" type="button">موسيقى</button>
+    <button class="chip" data-audio="quran" type="button">قرآن</button>
+  </div>
   <div id="assignBox">
     <input id="assignInput" type="text" placeholder="كلّفه بمهمة…" maxlength="80" autocomplete="off">
     <button class="btn primary" id="assignBtn" type="button">كلّفه</button>
@@ -717,6 +726,17 @@ scene.add(office);
 
 const charGroups = [];
 const charParts = [];
+const seats = [];        /* {x,z,dir,y,kind,empId,mesh} */
+const chairMeshes = [];  /* clickable chair meshes */
+const doors = [];        /* hinged room doors */
+const doorMeshes = [];
+
+function addSeat(x, z, dir, y, mesh, kind, empId) {
+  const id = seats.length;
+  seats.push({ id, x, z, dir, y, kind: kind || 'desk', empId: empId || null, mesh: mesh || null });
+  if (mesh) { mesh.userData.seatId = id; chairMeshes.push(mesh); }
+  return id;
+}
 let selRing = null;
 let selHover = null;
 const hitMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
@@ -920,6 +940,13 @@ function buildWorkstation(emp, x, z, scale, rot, noPerson) {
   back.rotation.x = 0.1;
   back.castShadow = true;
   g.add(back);
+
+  {
+    const sd = rot || 0, sc = scale || 1;
+    const sx2 = x - 0.22 * sc * Math.sin(sd);
+    const sz2 = z - 0.22 * sc * Math.cos(sd);
+    addSeat(sx2, sz2, sd, 0.495 * sc, seat, 'desk', emp.id);
+  }
 
   if (!noPerson) {
     const person = buildCharacter(emp);
@@ -1270,12 +1297,41 @@ function roomWalls(room) {
     g.add(m);
   }
 
-  /* door frame + open door leaf */
-  const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.1, gap - 0.12), new THREE.MeshStandardMaterial({ color: 0xe9e5dd, roughness: 0.6 }));
-  leaf.position.set(innerX + (left ? -0.55 : 0.55), 1.05, doorZ - gap / 2 + 0.1);
-  leaf.rotation.y = left ? 0.5 : -0.5;
+  /* door frame + hinged door leaf (opens on approach, click to toggle) */
+  const hinge = new THREE.Group();
+  hinge.position.set(innerX, 0, doorZ - gap / 2 + 0.06);
+  const leafW = gap - 0.12, leafH = 2.08;
+  const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.05, leafH, leafW),
+    new THREE.MeshStandardMaterial({ color: 0xc9a877, roughness: 0.62 }));
+  leaf.position.set(0, leafH / 2, leafW / 2);
   leaf.castShadow = true;
-  g.add(leaf);
+  leaf.userData.doorId = doors.length;
+  hinge.add(leaf);
+  /* dark frame around the leaf so it reads as a door */
+  for (const zz of [0.05, leafW - 0.05]) {
+    const e = new THREE.Mesh(new THREE.BoxGeometry(0.064, leafH, 0.1), steel);
+    e.position.set(0, leafH / 2, zz);
+    hinge.add(e);
+  }
+  for (const yy of [0.05, leafH - 0.05]) {
+    const e = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.1, leafW), steel);
+    e.position.set(0, yy, leafW / 2);
+    hinge.add(e);
+  }
+  /* threshold */
+  const thr = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, gap), steel);
+  thr.position.set(innerX, 0.015, doorZ);
+  g.add(thr);
+  const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.13, 8), steel);
+  knob.rotation.x = Math.PI / 2;
+  knob.position.set(0.045, 1.0, gap - 0.26);
+  hinge.add(knob);
+  g.add(hinge);
+  doors.push({
+    hinge, leaf, cx: innerX, cz: doorZ, roomId: room.id,
+    openAngle: left ? -1.95 : 1.95, angle: 0, manual: null
+  });
+  doorMeshes.push(leaf);
 
   return g;
 }
@@ -1338,7 +1394,14 @@ function loungeSet(cx, cz, rot, accent, accent2) {
     const c = new THREE.Group();
     c.position.set(sx, 0, 0.25);
     c.rotation.y = sx < 0 ? 0.5 : -0.5;
-    c.add(box(0.78, 0.26, 0.78, chairMat, 0, 0.4, 0, true));
+    const seatBox = box(0.78, 0.26, 0.78, chairMat, 0, 0.4, 0, true);
+    c.add(seatBox);
+    {
+      const rr = rot || 0;
+      const wx = cx + sx * Math.cos(rr) + 0.25 * Math.sin(rr);
+      const wz = cz - sx * Math.sin(rr) + 0.25 * Math.cos(rr);
+      addSeat(wx, wz, rr + (sx < 0 ? 0.5 : -0.5), 0.53, seatBox, 'lounge');
+    }
     c.add(box(0.78, 0.52, 0.16, chairMat, 0, 0.66, -0.32, true));
     c.add(box(0.14, 0.36, 0.78, chairMat, -0.32, 0.55, 0, true));
     c.add(box(0.14, 0.36, 0.78, chairMat, 0.32, 0.55, 0, true));
@@ -1524,6 +1587,8 @@ function clearOffice() {
   }
   charGroups.length = 0;
   charParts.length = 0;
+  seats.length = 0; chairMeshes.length = 0;
+  doors.length = 0; doorMeshes.length = 0;
   colliders.length = 0;
   npcs.length = 0;
   pois = {};
@@ -1739,7 +1804,12 @@ function endPointer(e) {
       const id = pick(e.clientX, e.clientY);
       if (id && id !== 'shawki') walkToPerson(id);
       else if (id === 'shawki') { /* tapping yourself does nothing */ }
-      else { const g = groundPoint(e.clientX, e.clientY); if (g) walkTo(g.x, g.z); closeCard(); }
+      else {
+        const prop = pickProp(e.clientX, e.clientY);
+        if (prop && prop.type === 'door') { toggleDoor(prop.door); }
+        else if (prop && prop.type === 'chair') { walkToSeat(prop.seat); closeCard(); }
+        else { const g = groundPoint(e.clientX, e.clientY); if (g) walkTo(g.x, g.z); closeCard(); }
+      }
     }
     lastInteract = performance.now();
   }
@@ -1768,6 +1838,41 @@ function pick(clientX, clientY) {
   let o = hits[0].object;
   while (o && !o.userData.empId) o = o.parent;
   return o ? o.userData.empId : null;
+}
+
+function pickProp(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(doorMeshes.concat(chairMeshes), false);
+  if (!hits.length) return null;
+  const o = hits[0].object;
+  if (o.userData.doorId !== undefined) return { type: 'door', door: doors[o.userData.doorId] };
+  if (o.userData.seatId !== undefined) return { type: 'chair', seat: seats[o.userData.seatId] };
+  return null;
+}
+
+function toggleDoor(d) {
+  if (!d) return;
+  d.manual = (d.manual === true) ? false : true;
+}
+
+function updateDoors(dt) {
+  for (const d of doors) {
+    const dp = Math.hypot(player.x - d.cx, player.z - d.cz);
+    if (d.manual !== null && dp > 4.2) d.manual = null;
+    let want = dp < 2.6;
+    if (!want) {
+      for (const n of npcs) {
+        if (Math.hypot(n.x - d.cx, n.z - d.cz) < 2.2) { want = true; break; }
+      }
+    }
+    if (d.manual !== null) want = d.manual;
+    if (d.manual === false && dp < 1.0) want = true;
+    const target = want ? d.openAngle : 0;
+    d.angle += (target - d.angle) * Math.min(1, dt * 7);
+    d.hinge.rotation.y = d.angle;
+  }
 }
 
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -1806,6 +1911,7 @@ function openCard(id) {
   av.style.background = emp.shirt;
   document.getElementById('cStatus').textContent = emp.status;
   document.getElementById('cDot').className = 'dot ' + (dotClass[emp.status] || '');
+  syncAudioChips(emp);
   disarmDelete();
   card.classList.add('open');
   editor.classList.remove('open');
@@ -1992,8 +2098,10 @@ const dbgInfo = glCtx.getExtension('WEBGL_debug_renderer_info');
 const gpuName = dbgInfo ? String(glCtx.getParameter(dbgInfo.UNMASKED_RENDERER_WEBGL)) : '';
 const softwareGL = /swiftshader|llvmpipe|software|basic render/i.test(gpuName);
 
+let frozen = false;
 function tick() {
   requestAnimationFrame(tick);
+  if (frozen) return;
   const now = performance.now();
   const t = (now - t0) / 1000;
 
@@ -2006,7 +2114,13 @@ function tick() {
   for (const p of charParts) {
     const n = npcById[p.empId];
     const moving = p.empId === 'shawki' ? player.moving : (n ? n.moving : false);
-    if (moving) {
+    if (p.sit) {
+      p.legL.rotation.x = -1.25;
+      p.legR.rotation.x = -1.25;
+      const typ = p.work ? Math.sin(t * 9 + p.phase) * 0.14 : 0;
+      p.armL.rotation.x = -0.74 + typ;
+      p.armR.rotation.x = -0.74 - typ;
+    } else if (moving) {
       const sw = Math.sin(t * 9 + p.phase);
       p.armL.rotation.x = sw * 0.55;
       p.armR.rotation.x = -sw * 0.55;
@@ -2066,6 +2180,23 @@ window.__cukur = {
     }
     return out;
   },
+  freeze(v) { frozen = !!v; return frozen; },
+  shotCam(px, py, pz, tx, ty, tz) {
+    frozen = true;
+    camera.position.set(px, py, pz);
+    camera.lookAt(tx, ty, tz);
+    renderer.render(scene, camera);
+    return true;
+  },
+  hidePlayer(v) { if (player.mesh) player.mesh.visible = !v; return true; },
+  seats() { return seats.map(s2 => ({ i: s2.id, x: +s2.x.toFixed(2), z: +s2.z.toFixed(2), dir: +s2.dir.toFixed(2), y: +s2.y.toFixed(2), kind: s2.kind, empId: s2.empId })); },
+  sitAt(i) { walkToSeat(seats[i]); return true; },
+  sitNow(i) { sitDown(seats[i]); return true; },
+  sitting() { return player.sitting ? player.sitting.id : null; },
+  playerPath() { return player.path.map(q => ({ x: +q.x.toFixed(2), z: +q.z.toFixed(2) })); },
+  doors() { return doors.map(d => ({ room: d.roomId, angle: +d.angle.toFixed(2), open: Math.abs(d.angle) > 0.4, manual: d.manual })); },
+  openDoor(i) { toggleDoor(doors[i]); return true; },
+  npcState(id) { const n = npcById[id]; return n ? { state: n.state, sit: !!n.sit, x: +n.x.toFixed(2), z: +n.z.toFixed(2), path: n.path.length } : null; },
   frame(x, z, dir, yaw, pitch, dist) {
     player.x = x; player.z = z; player.dir = dir;
     cam.yaw = cam.tYaw = yaw; cam.pitch = cam.tPitch = pitch; cam.dist = cam.tDist = dist;
@@ -2117,7 +2248,8 @@ const puffs = [];
 
 const player = {
   x: 0, z: 2.2, dir: 0, speed: 3.6, mesh: null,
-  target: null, pendingTalk: null, item: null, smokeT: 0, phase: 0
+  target: null, path: [], pendingTalk: null, seatTarget: null, sitting: null,
+  item: null, smokeT: 0, phase: 0, moving: false
 };
 const keys = Object.create(null);
 let nearId = null, nearKind = null;
@@ -2144,8 +2276,11 @@ function spawnActors() {
     const n = {
       id: emp.id, g, x: home.x, z: home.z, hx: home.x, hz: home.z, room: home.room,
       state: 'idle', timer: 1 + Math.random() * 7, path: [], speed: 1.05 + Math.random() * 0.35,
-      dir: Math.PI, moving: false, phase: Math.random() * 6.28
+      dir: Math.PI, moving: false, phase: Math.random() * 6.28,
+      seat: seats.find(s2 => s2.empId === emp.id && s2.kind === 'desk') || null,
+      sit: false, saveAcc: 0, badge: null
     };
+    if (emp.task && emp.status === 'مشغول') { n.state = 'work'; }
     g.position.set(n.x, 0, n.z);
     npcs.push(n);
     npcById[n.id] = n;
@@ -2221,7 +2356,116 @@ function pickNext(n) {
   n.moving = true;
 }
 
+function npcParts(id) { return charParts.find(c => c.empId === id) || null; }
+
+function walkNpcStep(n, dt, t) {
+  if (!n.path.length) return false;
+  const p = n.path[0];
+  const dx = p.x - n.x, dz = p.z - n.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 0.14) { n.path.shift(); return true; }
+  const step = Math.min(n.speed * dt, d);
+  n.x += (dx / d) * step;
+  n.z += (dz / d) * step;
+  n.dir = Math.atan2(dx, dz);
+  n.g.position.set(n.x, Math.abs(Math.sin(t * 8 + n.phase)) * 0.04, n.z);
+  n.g.rotation.y = n.dir;
+  n.moving = true;
+  return true;
+}
+
+function sitNpc(n) {
+  if (!n.seat) return;
+  n.x = n.seat.x; n.z = n.seat.z; n.dir = n.seat.dir;
+  n.g.position.set(n.seat.x, n.seat.y - 0.54, n.seat.z);
+  n.g.rotation.y = n.seat.dir;
+  n.sit = true; n.moving = false;
+  const p = npcParts(n.id);
+  if (p) { p.sit = true; p.work = (n.state === 'work'); }
+  updateBadge(n);
+}
+
+function standNpc(n) {
+  n.sit = false; n.moving = false;
+  n.g.position.y = 0;
+  const p = npcParts(n.id);
+  if (p) { p.sit = false; p.work = false; }
+  updateBadge(n);
+}
+
+const badgeTex = {};
+function badgeSprite(kind) {
+  if (!badgeTex[kind]) {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = 'rgba(13,13,13,0.86)';
+    if (g.roundRect) { g.beginPath(); g.roundRect(4, 6, 120, 52, 16); g.fill(); }
+    else g.fillRect(4, 6, 120, 52);
+    g.fillStyle = '#fff';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = kind === 'music' ? '700 34px Arial, sans-serif' : '700 26px "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif';
+    g.fillText(kind === 'music' ? '\u266A' : '\u0642\u0631\u0622\u0646', 64, 34);
+    const tex = new THREE.CanvasTexture(c);
+    if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+    badgeTex[kind] = tex;
+  }
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTex[kind], transparent: true, depthWrite: false }));
+  sp.scale.set(0.62, 0.31, 1);
+  return sp;
+}
+
+function updateBadge(n) {
+  if (n.badge) { if (n.badge.parent) n.badge.parent.remove(n.badge); n.badge = null; }
+  const emp = empOf(n.id);
+  const kind = (emp && emp.audio) || 'none';
+  if (!n.sit || kind === 'none') return;
+  const sp = badgeSprite(kind);
+  sp.position.set(0, 1.74, 0);
+  n.g.add(sp);
+  n.badge = sp;
+}
+
+function refreshCardProgress(emp) {
+  const pct = Math.round(emp.progress || 0);
+  const a = document.getElementById('cPct'); if (a) a.textContent = pct + '%';
+  const b = document.getElementById('cBar'); if (b) b.style.width = pct + '%';
+  const c = document.getElementById('cStatus'); if (c) c.textContent = emp.status;
+  const d = document.getElementById('cDot'); if (d) d.className = 'dot ' + (dotClass[emp.status] || '');
+}
+
 function updateNpc(n, dt, t) {
+  /* employee with a task: go to his own chair, sit and work */
+  if (n.state === 'work' || n.state === 'rest') {
+    if (n.path.length) {
+      walkNpcStep(n, dt, t);
+      if (n.path.length) return;
+      sitNpc(n);
+      return;
+    }
+    if (!n.sit) sitNpc(n);
+    n.moving = false;
+    const emp = empOf(n.id);
+    if (n.state === 'work' && emp) {
+      emp.progress = Math.min(100, (emp.progress || 0) + dt * 2.2);
+      if (selectedId === n.id) refreshCardProgress(emp);
+      n.saveAcc += dt;
+      if (emp.progress >= 100) {
+        emp.progress = 100; emp.status = '\u0645\u062a\u0627\u062d'; saveTeam();
+        if (selectedId === n.id) openCard(n.id);
+        toast('\u062e\u0644\u0635 ' + emp.name + ' \u0627\u0644\u0645\u0647\u0645\u0629');
+        logLine(emp.name + ' \u062e\u0644\u0651\u0635: ' + emp.task);
+        n.state = 'rest'; n.timer = 5 + Math.random() * 7;
+      } else if (n.saveAcc > 5) { n.saveAcc = 0; saveTeam(); }
+    } else {
+      n.timer -= dt;
+      if (n.timer <= 0) {
+        if (Math.random() < 0.55) { standNpc(n); n.state = 'idle'; n.timer = 1; }
+        else n.timer = 16 + Math.random() * 16;
+      }
+    }
+    return;
+  }
   if (n.state === 'idle') {
     n.moving = false;
     n.timer -= dt;
@@ -2234,28 +2478,63 @@ function updateNpc(n, dt, t) {
     n.timer = 4 + Math.random() * 9;
     return;
   }
-  const p = n.path[0];
-  const dx = p.x - n.x, dz = p.z - n.z;
-  const d = Math.hypot(dx, dz);
-  if (d < 0.14) { n.path.shift(); return; }
-  const step = Math.min(n.speed * dt, d);
-  n.x += (dx / d) * step;
-  n.z += (dz / d) * step;
-  n.dir = Math.atan2(dx, dz);
-  n.g.position.set(n.x, Math.abs(Math.sin(t * 8 + n.phase)) * 0.04, n.z);
-  n.g.rotation.y = n.dir;
-  n.moving = true;
+  walkNpcStep(n, dt, t);
 }
 
 /* ---------- player ---------- */
-function walkTo(x, z) {
-  player.target = { x, z };
+function standUp() {
+  if (!player.sitting) return;
+  player.sitting = null;
+  if (player.mesh) player.mesh.position.y = 0;
+  const p = charParts.find(c => c.empId === 'shawki');
+  if (p) { p.sit = false; p.work = false; }
+}
+
+function sitDown(seat) {
+  if (!seat) return;
+  standUp();
+  player.sitting = seat;
+  player.x = seat.x; player.z = seat.z; player.dir = seat.dir;
+  player.path = []; player.target = null; player.pendingTalk = null; player.moving = false;
+  if (player.mesh) {
+    player.mesh.position.set(seat.x, seat.y - 0.54, seat.z);
+    player.mesh.rotation.y = seat.dir;
+  }
+  const p = charParts.find(c => c.empId === 'shawki');
+  if (p) { p.sit = true; p.work = false; }
+}
+
+function walkToSeat(seat) {
+  if (!seat) return;
+  standUp();
   player.pendingTalk = null;
+  player.seatTarget = seat;
+  const fx = Math.sin(seat.dir), fz = Math.cos(seat.dir);
+  let apx = seat.x - fx * 0.55, apz = seat.z - fz * 0.55;
+  if (blockedAt(apx, apz)) { apx = seat.x; apz = seat.z; }
+  player.path = pathTo(player.x, player.z, apx, apz);
+  player.target = null;
+}
+
+function arrivePlayer() {
+  if (player.seatTarget) { const st = player.seatTarget; player.seatTarget = null; sitDown(st); return; }
+  if (player.pendingTalk) { const id = player.pendingTalk; player.pendingTalk = null; openCard(id); }
+}
+
+function walkTo(x, z) {
+  standUp();
+  player.seatTarget = null;
+  player.pendingTalk = null;
+  player.target = null;
+  player.path = pathTo(player.x, player.z, x, z);
 }
 function walkToPerson(id) {
   const n = npcById[id];
   if (!n) { openCard(id); return; }
-  player.target = { x: n.x, z: n.z };
+  standUp();
+  player.seatTarget = null;
+  player.target = null;
+  player.path = pathTo(player.x, player.z, n.x, n.z);
   player.pendingTalk = id;
   closeCard();
 }
@@ -2269,8 +2548,8 @@ function updatePlayer(dt, t) {
 
   let vx = 0, vz = 0;
   if (fwd || side) {
-    player.target = null;
-    player.pendingTalk = null;
+    if (player.sitting) standUp();
+    player.path = []; player.target = null; player.pendingTalk = null; player.seatTarget = null;
     const yaw = cam.yaw;
     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
     const rx = Math.cos(yaw), rz = -Math.sin(yaw);
@@ -2278,12 +2557,13 @@ function updatePlayer(dt, t) {
     vz = fz * fwd + rz * side;
     const len = Math.hypot(vx, vz) || 1;
     vx /= len; vz /= len;
-  } else if (player.target) {
-    const dx = player.target.x - player.x, dz = player.target.z - player.z;
+  } else if (player.path && player.path.length) {
+    const p = player.path[0];
+    const dx = p.x - player.x, dz = p.z - player.z;
     const d = Math.hypot(dx, dz);
-    if (d < 0.16) {
-      player.target = null;
-      if (player.pendingTalk) { const id = player.pendingTalk; player.pendingTalk = null; openCard(id); }
+    if (d < 0.18) {
+      player.path.shift();
+      if (!player.path.length) arrivePlayer();
     } else { vx = dx / d; vz = dz / d; }
   }
 
@@ -2291,15 +2571,13 @@ function updatePlayer(dt, t) {
   if (moving) {
     const step = player.speed * dt;
     const nx = player.x + vx * step;
-    if (!blockedAt(nx, player.z)) player.x = nx;
-    else if (player.target) { player.target = null; }
+    if (!blockedAt(nx, player.z)) player.x = nx; else player.path = [];
     const nz = player.z + vz * step;
-    if (!blockedAt(player.x, nz)) player.z = nz;
-    else if (player.target) { player.target = null; }
+    if (!blockedAt(player.x, nz)) player.z = nz; else player.path = [];
     player.dir = Math.atan2(vx, vz);
   }
   player.moving = moving;
-  if (player.mesh) {
+  if (player.mesh && !player.sitting) {
     player.mesh.position.set(player.x, moving ? Math.abs(Math.sin(t * 9)) * 0.04 : 0, player.z);
     player.mesh.rotation.y += (player.dir - player.mesh.rotation.y) * Math.min(1, dt * 14);
   }
@@ -2435,7 +2713,14 @@ function assignTask(id, text) {
   saveTeam();
   if (selectedId === id) openCard(id);
   const n = npcById[id];
-  if (n) { n.path = pathTo(n.x, n.z, n.hx, n.hz); n.state = 'walk'; }
+  if (n) {
+    if (n.seat) {
+      const sgn = (n.x >= n.seat.x) ? 1 : -1;
+      const ax = n.seat.x + sgn * 1.35;
+      n.path = [{ x: ax, z: n.z }, { x: ax, z: n.seat.z }, { x: n.seat.x, z: n.seat.z }];
+      n.state = 'work';
+    } else { n.path = pathTo(n.x, n.z, n.hx, n.hz); n.state = 'walk'; }
+  }
   logLine('ShawKi كلّف ' + emp.name + ': ' + emp.task);
   toast('تم تكليف ' + emp.name);
   return true;
@@ -2448,6 +2733,23 @@ document.getElementById('assignBtn').addEventListener('click', () => {
 });
 document.getElementById('assignInput').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); document.getElementById('assignBtn').click(); }
+});
+
+function syncAudioChips(emp) {
+  const k = (emp && emp.audio) || 'none';
+  document.querySelectorAll('#audioBox [data-audio]').forEach(b => b.classList.toggle('on', b.dataset.audio === k));
+}
+document.querySelectorAll('#audioBox [data-audio]').forEach(b => {
+  b.addEventListener('click', () => {
+    if (!selectedId) return;
+    const emp = byId(selectedId);
+    if (!emp) return;
+    emp.audio = b.dataset.audio;
+    saveTeam();
+    syncAudioChips(emp);
+    const n = npcById[selectedId];
+    if (n) updateBadge(n);
+  });
 });
 
 /* ---------- fullscreen / rotate ---------- */
@@ -2500,6 +2802,7 @@ function updatePlay(dt, t) {
     if (p.life <= 0) { scene.remove(p.m); p.m.geometry.dispose(); p.m.material.dispose(); puffs.splice(i, 1); }
   }
 
+  updateDoors(dt);
   updateNear();
 
   cam.yaw += (cam.tYaw - cam.yaw) * 0.16;
@@ -2516,4 +2819,4 @@ maybeRotatePrompt();
 tick();
 </script>
 </body>
-                       </html>
+  </html>
